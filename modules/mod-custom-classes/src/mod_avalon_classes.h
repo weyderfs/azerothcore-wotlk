@@ -33,6 +33,20 @@ class Player;
 /// Usado para provar o caminho servidor -> avalon-ext.dll (gate, prova 3).
 #define AVALON_SMSG_PROBE 0x0A00
 
+// Character creation opcodes (protocol)
+#define AVALON_SMSG_CHAR_CLASS_DETAILS       0x0A01
+#define AVALON_SMSG_CHAR_ARCHETYPES          0x0A02
+#define AVALON_SMSG_CHAR_ARCHETYPE_CATEGORIES 0x0A03
+#define AVALON_SMSG_CHAR_ARCHETYPE_ROLES      0x0A04
+#define AVALON_CMSG_CHAR_SELECT_CLASS        0x0A10
+#define AVALON_CMSG_CHAR_CREATE_FINAL        0x0A11
+
+// Talent system opcodes
+#define AVALON_CMSG_TALENT_QUERY             0x0A20
+#define AVALON_SMSG_TALENT_TREE              0x0A21
+#define AVALON_CMSG_TALENT_LEARN             0x0A22
+#define AVALON_SMSG_TALENT_LEARN_RESULT      0x0A23
+
 /// Spec ativa do personagem (tabela `avalon_spec`, characters DB).
 /// 0 = nenhuma. Definida em `avalon_talents.cpp`.
 uint32 ChosenSpec(uint64 guid);
