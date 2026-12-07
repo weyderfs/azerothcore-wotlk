@@ -30,4 +30,14 @@ bool HandleKitCast(ChatHandler* handler, std::string const& playerName,
 bool HandleKitSet(ChatHandler* handler, std::string const& playerName,
     uint32 hpPercent, uint32 ragePercent);
 
+/// `.avalon spawn <player> <entry> [segundos]` — temp summon na frente do
+/// jogador. Da' ao driver um alvo deterministico (dano, bleed, stacks) sem
+/// depender de o mapa ter um dummy estatico.
+bool HandleKitSpawn(ChatHandler* handler, std::string const& playerName,
+    uint32 entry, Optional<uint32> seconds);
+
+/// `.avalon despawn <player> <entry>` — remove todos os summons da entry em
+/// 30 yd. Spawn estatico do mundo nunca e' tocado (`IsSummon()`).
+bool HandleKitDespawn(ChatHandler* handler, std::string const& playerName, uint32 entry);
+
 #endif

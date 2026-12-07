@@ -511,6 +511,8 @@ public:
             { "probe",  HandleKitProbe,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "cast",   HandleKitCast,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "set",    HandleKitSet,        rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "spawn",  HandleKitSpawn,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "despawn", HandleKitDespawn,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static Acore::ChatCommands::ChatCommandTable root = { { "avalon", avalonTable } };
         return root;

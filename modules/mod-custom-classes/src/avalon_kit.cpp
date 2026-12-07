@@ -1,4 +1,4 @@
-// Comandos de diagnostico do kit Avalon (`.avalon probe|cast|set`).
+// Comandos de diagnostico do kit Avalon (`.avalon probe|cast|set|spawn|despawn`).
 //
 // Os `.cast`/`.set` do core sao Console::No: o SOAP nao tem sessao de jogador e
 // nao consegue usa-los. Estes resolvem o jogador por nome, entao a prova em jogo
@@ -11,6 +11,7 @@
 #include "Player.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "TemporarySummon.h"
 
 #include "avalon_kit.h"
 
@@ -38,9 +39,30 @@ void PrintAuras(ChatHandler* handler, Unit* unit)
         AuraEffect* effect = aura->GetEffect(0);
         handler->PSendSysMessage("AvalonKit: aura={} stacks={} amount={}",
             aura->GetId(), uint32(aura->GetStackAmount()),
-            effect ? uint32(effect->GetAmount()) : 0u);
+            effect ? int32(effect->GetAmount()) : int32(0));
     }
 }
+
+/// Remove todos os temp summons da entry em 30 yd e devolve quantos sairam.
+/// Um `spawn` por cenario deixava summons antigos sobrepostos: o
+/// `FindNearestCreature` passava a alternar entre instancias (HP e lifetime
+/// diferentes) e o driver lia o alvo errado.
+uint32 DespawnKitSummons(Player* player, uint32 entry)
+{
+    std::list<Creature*> creatures;
+    player->GetCreatureListWithEntryInGrid(creatures, entry, 30.0f);
+
+    uint32 removed = 0;
+    for (Creature* creature : creatures)
+    {
+        if (!creature || !creature->IsInWorld() || !creature->IsSummon())
+            continue;
+        creature->DespawnOrUnsummon();
+        ++removed;
+    }
+    return removed;
+}
+
 } // namespace
 
 Player* AvalonResolvePlayer(ChatHandler* handler, std::string const& name)
@@ -76,12 +98,12 @@ bool HandleKitProbe(ChatHandler* handler, std::string const& playerName,
 
     if (targetEntry && *targetEntry)
     {
-        Creature* target = player->FindNearestCreature(*targetEntry, 30.0f, false);
+        Creature* target = player->FindNearestCreature(*targetEntry, 30.0f);
         if (!target)
         {
             handler->PSendSysMessage("AvalonKit: criatura {} nao encontrada em 30 yd.",
                 *targetEntry);
-            return false;
+            return true;
         }
 
         handler->PSendSysMessage("AvalonKit: target={} entry={} hp={}/{}",
@@ -106,20 +128,79 @@ bool HandleKitCast(ChatHandler* handler, std::string const& playerName,
     Unit* target = player;
     if (creatureEntry && *creatureEntry)
     {
-        Creature* creature = player->FindNearestCreature(*creatureEntry, 30.0f, false);
+        Creature* creature = player->FindNearestCreature(*creatureEntry, 30.0f);
         if (!creature)
         {
             handler->PSendSysMessage("AvalonKit: criatura {} nao encontrada em 30 yd.",
                 *creatureEntry);
-            return false;
+            return true;
         }
         target = creature;
     }
 
     SpellCastResult const result = player->CastSpell(target, spellId, false);
-    handler->PSendSysMessage("AvalonKit: cast spell={} target={} result={}",
-        spellId, target->GetName(), uint32(result));
-    return result == SPELL_CAST_OK;
+    // `SPELL_CAST_OK` e' 255 no core ("custom value, must not be sent to
+    // client"); quem decide sucesso e' o servidor, nao o driver — por isso o
+    // veredito vai explicito em `ok=`, ao lado do codigo cru.
+    bool const ok = result == SPELL_CAST_OK || result == SPELL_FAILED_SUCCESS;
+    handler->PSendSysMessage("AvalonKit: cast spell={} target={} result={} ok={}",
+        spellId, target->GetName(), uint32(result), ok ? 1 : 0);
+    // Devolver `false` aqui faria o ChatHandler imprimir o texto de USAGE em
+    // cima do resultado — o veredito ja' vai em `ok=`.
+    return true;
+}
+
+bool HandleKitSpawn(ChatHandler* handler, std::string const& playerName,
+    uint32 entry, Optional<uint32> seconds)
+{
+    Player* player = AvalonResolvePlayer(handler, playerName);
+    if (!player)
+    {
+        handler->SendSysMessage("Avalon: jogador nao encontrado (precisa estar online).");
+        return false;
+    }
+
+    // Alvo de teste: temp summon na frente do jogador. Um por entry: os
+    // anteriores sao removidos antes, senao o driver le instancias diferentes.
+    uint32 const cleaned = DespawnKitSummons(player, entry);
+
+    uint32 const lifetime = std::min<uint32>(seconds && *seconds ? *seconds : 900, 3600);
+    float x, y, z;
+    player->GetClosePoint(x, y, z, player->GetCombatReach(), 3.0f);
+    TempSummon* summon = player->SummonCreature(entry, x, y, z,
+        player->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, lifetime * 1000);
+    if (!summon)
+    {
+        handler->PSendSysMessage("AvalonKit: falhou summonar entry={}.", entry);
+        return true;
+    }
+
+    handler->PSendSysMessage("AvalonKit: spawn entry={} guid={} lifetime={}s cleaned={}",
+        entry, summon->GetGUID().GetCounter(), lifetime, cleaned);
+    return true;
+}
+
+bool HandleKitDespawn(ChatHandler* handler, std::string const& playerName, uint32 entry)
+{
+    Player* player = AvalonResolvePlayer(handler, playerName);
+    if (!player)
+    {
+        handler->SendSysMessage("Avalon: jogador nao encontrado (precisa estar online).");
+        return false;
+    }
+
+    // Remove todos os summons da entry; spawn estatico nao e' tocado.
+    uint32 const removed = DespawnKitSummons(player, entry);
+    if (!removed)
+    {
+        Creature* staticSpawn = player->FindNearestCreature(entry, 30.0f);
+        handler->PSendSysMessage("AvalonKit: entry={} sem summon em 30 yd{}",
+            entry, staticSpawn ? " (ha spawn estatico; nao removo)" : "");
+        return true;
+    }
+
+    handler->PSendSysMessage("AvalonKit: despawn entry={} removidos={}", entry, removed);
+    return true;
 }
 
 bool HandleKitSet(ChatHandler* handler, std::string const& playerName,
